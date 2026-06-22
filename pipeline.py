@@ -19,8 +19,15 @@ messages = [
 
 def clean_for_speech(text: str) -> str:
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+    text = re.sub(r"#{1,6}\s*", "", text)
     text = re.sub(r"\*\*", "", text)
+    text = re.sub(r"\*", "", text)
+    text = re.sub(r"---+", "", text)
+    text = re.sub(r"^\s*[-•]\s*", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s*\d+\.\s*", "", text, flags=re.MULTILINE)
+    text = re.sub(r"\[([^\]]+)\]\([^\)]+\)", r"\1", text)
     text = re.sub(r"[^\x00-\x7F]+", "", text)
+    text = re.sub(r"\n+", " ", text)
     return text.strip()
 
 
@@ -229,6 +236,7 @@ def ask(text: str) -> str:
                 "model": "qwen3:4b",
                 "options": {"think": False},
                 "messages": [
+                    messages[0],
                     {"role": "user", "content": text},
                     {
                         "role": "assistant",
