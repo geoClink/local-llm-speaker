@@ -31,6 +31,40 @@ def clean_for_speech(text: str) -> str:
     return text.strip()
 
 
+_POLITE = r"(?:(?:hey|ok|okay)\s+speaker\s*,?\s*)?(?:(?:please|can you|could you)\s+)?"
+_PLAY = re.compile(rf"^{_POLITE}play\s+(?:me\s+)?(?:some\s+)?(.+)$")
+_STOP = re.compile(rf"^{_POLITE}(?:stop|pause)(?:\s+(?:the\s+)?(?:music|song|playing|it))?$")
+_SKIP = re.compile(rf"^{_POLITE}(?:skip|next)(?:\s+(?:this\s+|the\s+)?(?:song|track|one))?(?:\s+to\s+(.+))?$")
+
+
+def parse_music_command(text: str):
+    """Return ("play" | "stop" | "skip", query) only when the whole sentence is a
+    music command, so "what's playing?" or "don't stop" go to the model instead."""
+    t = re.sub(r"[^\w\s']", " ", text.lower())
+    t = re.sub(r"\s+", " ", t).strip()
+    if m := _STOP.match(t):
+        return ("stop", "")
+    if m := _SKIP.match(t):
+        return ("skip", (m.group(1) or "").strip())
+    if m := _PLAY.match(t):
+        return ("play", m.group(1).strip())
+    return None
+
+
+def play_music(query: str) -> None:
+    # No shell: the spoken query is passed as one argument, never parsed by sh.
+    search = subprocess.Popen(
+        ["yt-dlp", "-f", "bestaudio", "-o", "-", f"ytsearch1:{query}"],
+        stdout=subprocess.PIPE,
+    )
+    subprocess.Popen(["ffplay", "-nodisp", "-autoexit", "-"], stdin=search.stdout)
+    search.stdout.close()
+
+
+def stop_music() -> None:
+    subprocess.run(["pkill", "-f", "ffplay"])
+
+
 def listen() -> str:
     print("Listening... press Enter to stop")
     recording = []
@@ -279,31 +313,23 @@ if __name__ == "__main__":
         if not text.strip():
             continue
         print(f"You said: {text}")
-        if "play" in text.lower():
-            query = text.lower().split("play", 1)[1].strip()
-            print(f"Playing: {query}")
-            subprocess.Popen(
-                f'yt-dlp -f bestaudio -o - "ytsearch1:{query}" | ffplay -nodisp -autoexit -',
-                shell=True,
-            )
-        elif "stop" in text.lower() or "pause" in text.lower():
-            subprocess.run(["pkill", "-f", "ffplay"])
-            print("Music stopped.")
-        elif "skip" in text.lower():
-            subprocess.run(["pkill", "-f", "ffplay"])
-            query = (
-                text.lower().split("skip", 1)[1].strip()
-                if "skip" in text.lower() and len(text.lower().split("skip", 1)) > 1
-                else ""
-            )
-            if query:
-                subprocess.Popen(
-                    f'yt-dlp -f bestaudio -o - "ytsearch1:{query}" | ffplay -nodisp -autoexit -',
-                    shell=True,
-                )
-                print(f"Skipping to: {query}")
-            else:
-                print("Music skipped.")
+        command = parse_music_command(text)
+        if command:
+            action, query = command
+            if action == "play":
+                stop_music()
+                play_music(query)
+                print(f"Playing: {query}")
+            elif action == "stop":
+                stop_music()
+                print("Music stopped.")
+            elif action == "skip":
+                stop_music()
+                if query:
+                    play_music(query)
+                    print(f"Skipping to: {query}")
+                else:
+                    print("Music skipped.")
         else:
             response = ask(text)
             print(f"Response: {response}")
